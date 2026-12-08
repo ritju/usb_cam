@@ -16,3 +16,5 @@ build
 install
 log
 .mimocode
+# virtual camera frames extracted from recordings (see test/virtual_camera)
+test/virtual_camera/frames/

@@ -108,6 +108,30 @@ if(BUILD_TESTING)
   endif()
 endif()
 
+# Virtual V4L2 camera for hardware-less testing (test/virtual_camera):
+# an LD_PRELOAD shim that replays recorded JPEG frames as an MJPEG V4L2
+# stream, so the node and the whole capture/undistort/publish path can be
+# exercised without a physical camera.  Test tooling only: skipped when the
+# test build is disabled or libjpeg is unavailable.
+if(BUILD_TESTING)
+  find_package(JPEG QUIET)
+  if(JPEG_FOUND)
+    add_library(usb_cam_virtual_camera SHARED
+      test/virtual_camera/v4l2_virtual_camera.cpp)
+    target_include_directories(usb_cam_virtual_camera PRIVATE
+      ${JPEG_INCLUDE_DIRS})
+    target_link_libraries(usb_cam_virtual_camera
+      ${JPEG_LIBRARIES}
+      ${CMAKE_DL_LIBS})
+    install(TARGETS usb_cam_virtual_camera
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib/${PROJECT_NAME}
+      RUNTIME DESTINATION lib/${PROJECT_NAME})
+  else()
+    message(STATUS "libjpeg not found: usb_cam_virtual_camera is not built")
+  endif()
+endif()
+
 install(
   PROGRAMS scripts/show_image.py
   DESTINATION lib/${PROJECT_NAME})
