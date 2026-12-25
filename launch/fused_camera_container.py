@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Shared builder for the fused camera-container launches.
+"""
+Shared builder for the fused camera-container launches.
 
 Both the back-camera launch (``back_camera_container.py``) and the
 multi-camera launch (``camera.launch.py``) use this module for:
@@ -29,19 +30,12 @@ import math
 from pathlib import Path
 import sys
 
-from launch.actions import OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable
-from launch.event_handlers import OnProcessStart
-from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import ComposableNodeContainer, LoadComposableNodes
-from launch_ros.descriptions import ComposableNode
-
 _LAUNCH_DIR = str(Path(__file__).resolve().parent)
 if _LAUNCH_DIR not in sys.path:
     sys.path.insert(0, _LAUNCH_DIR)
 
+from component_loader import LoadComposableNodesOrRestart  # noqa: E402
 from image_record_config import (  # noqa: E402
-    MODE_FUSED,
-    MODE_INDEPENDENT,
     camera_node_name,
     classify_record_topic,
     container_name,
@@ -49,10 +43,17 @@ from image_record_config import (  # noqa: E402
     ensure_recorder_package,
     extract_publication_overrides,
     load_image_record_config,
+    MODE_FUSED,
+    MODE_INDEPENDENT,
     recorder_component,
     recorder_node,
     recorder_parameters,
 )
+from launch.actions import RegisterEventHandler, SetEnvironmentVariable  # noqa: E402
+from launch.event_handlers import OnProcessStart  # noqa: E402
+from launch.substitutions import LaunchConfiguration  # noqa: E402
+from launch_ros.actions import ComposableNodeContainer  # noqa: E402
+from launch_ros.descriptions import ComposableNode  # noqa: E402
 
 RESPAWN_DELAY_S = 10
 
@@ -70,8 +71,6 @@ class CameraSpec:
     parameter_overrides: tuple = ()
 
 
-
-
 def announce_cameras(cameras, components):
     """Print the shared startup lines for the selected cameras/components."""
     print(f'[usb_cam] container components: {"+".join(components)}')
@@ -80,7 +79,8 @@ def announce_cameras(cameras, components):
 
 
 def record_environment_actions(environ=None):
-    """Launch actions providing the record environment defaults.
+    """
+    Launch actions providing the record environment defaults.
 
     Only variables missing from ``environ`` (the process environment when not
     given) are set; externally supplied TZ / VIDEO_SAVE_DAYS are passed through
@@ -111,7 +111,8 @@ def _parse_positive_float(value, name):
 
 
 def parameter_overrides_from_launch_args(context):
-    """Return camera parameter overrides from the optional launch arguments.
+    """
+    Return camera parameter overrides from the optional launch arguments.
 
     Empty launch arguments mean "no override"; non-empty values are validated
     and returned as a dictionary (``image_width``, ``image_height``,
@@ -133,7 +134,8 @@ def parameter_overrides_from_launch_args(context):
 
 
 def resolve_recording_plan(cameras, components):
-    """Resolve image_record.yaml for all cameras.
+    """
+    Resolve image_record.yaml for all cameras.
 
     Returns ``(recorder_params, recorder_modes)`` keyed by camera name; both
     empty when ``stream`` is not selected.  Raises on configuration errors
@@ -171,7 +173,8 @@ def resolve_recording_plan(cameras, components):
 
 def camera_container_actions(camera, components, recorder_params, recorder_modes, *,
                              extra_nodes=None, respawn_delay=RESPAWN_DELAY_S):
-    """Build the container action and its deferred component loading.
+    """
+    Build the container action and its deferred component loading.
 
     ``extra_nodes`` is an optional callable returning fresh ComposableNodes for
     every container start (used for the back camera's AprilTag component).
@@ -210,17 +213,22 @@ def camera_container_actions(camera, components, recorder_params, recorder_modes
             nodes.extend(extra_nodes())
         return nodes
 
-    def load_nodes(context):
-        return [LoadComposableNodes(
+    def on_start(event, context):
+        # Load through LoadComposableNodesOrRestart instead of the stock
+        # LoadComposableNodes: the stock action only logs a failed load, which
+        # leaves the container alive (without the failed camera component) and
+        # therefore never triggers the respawn policy above.
+        return [LoadComposableNodesOrRestart(
             composable_node_descriptions=make_nodes(),
             target_container=container,
+            container_pid=event.pid,
         )]
 
     return [
         container,
         RegisterEventHandler(OnProcessStart(
             target_action=container,
-            on_start=[OpaqueFunction(function=load_nodes)],
+            on_start=on_start,
         )),
     ]
 

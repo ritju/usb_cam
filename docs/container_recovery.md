@@ -10,6 +10,12 @@ container keeps running (and the other components stay loaded) even though the
 camera node has no timer / no device.  The result is a camera stack that is
 alive but never recovers without a manual restart.
 
+The same applies when a component **fails to construct**: `rclcpp_components`
+catches the constructor exception, returns a failed `load_node` response and
+keeps the container process alive, and the stock launch_ros
+`LoadComposableNodes` action only logs that failure.  `respawn=True` never
+fires.  Both cases must terminate the container process.
+
 ## Fix
 
 `UsbCamNode::fatalExit()` now:
@@ -29,7 +35,20 @@ Fatal paths that use it:
 - `Failed to start camera stream`;
 - unknown `io_method`;
 - invalid `publish_rate`;
-- consecutive-bad-frame escalation (`frame_sanity_max_consecutive`).
+- consecutive-bad-frame escalation (`frame_sanity_max_consecutive`);
+- any exception thrown during `UsbCamNode` construction / initialization
+  (including invalid parameter types) — logged as `Camera startup failed: ...`.
+
+At the launch layer, `launch/fused_camera_container.py` no longer uses the
+stock `LoadComposableNodes` action.  `launch/component_loader.py` provides
+`LoadComposableNodesOrRestart`, which:
+
+- calls the container's `load_node` service for every component;
+- on a failed response, request exception, or timeout (60 s), logs the reason
+  and **SIGKILLs the container process** (`event.pid` captured from
+  `OnProcessStart`), so `respawn=True` restarts the whole stack;
+- stops waiting when the container process is already dead (avoiding a stale
+  loader attaching to the respawned container).
 
 ## Expected logs
 
@@ -39,7 +58,15 @@ Fatal paths that use it:
 [INFO] [component_container_mt-1]: process started with pid ...
 ```
 
-The last line is the launch respawn about 10 s later.  Each respawn is
+The last line is the launch respawn about 10 s later.  A component that fails
+to load logs the loader error first:
+
+```text
+[ERROR] [component_loader]: Failed to load node ...; terminating container '/fused_usbcam_back' (pid ...) so the launch respawns it
+[ERROR] [component_container_mt-1]: process has died [pid ..., exit code -9, ...]
+```
+
+Each respawn is
 followed by
 
 ```text
@@ -52,17 +79,29 @@ component load.  They start the container with an empty description list and
 register:
 
 ```python
-RegisterEventHandler(OnProcessStart(
-    target_action=container,
-    on_start=[LoadComposableNodes(
+def on_start(event, context):
+    return [LoadComposableNodesOrRestart(
         composable_node_descriptions=nodes,
         target_container=container,
-    )],
+        container_pid=event.pid,
+    )]
+
+RegisterEventHandler(OnProcessStart(
+    target_action=container,
+    on_start=on_start,
 ))
 ```
 
 `OnProcessStart` fires for the initial process and for every respawn, so the
 camera, recorder and AprilTag components are loaded again each time.
+
+## Tests
+
+`test/test_fused_container_recovery.py` covers the loader (failed response,
+exception, timeout, dead container) and runs real `ros2 launch` cases that
+assert the container respawns after both a failed component load and a camera
+startup exception, so later launch refactors cannot silently drop the restart
+path.
 
 ## Trade-off
 

@@ -67,42 +67,57 @@ UsbCamNode::UsbCamNode(const rclcpp::NodeOptions& node_options)
         "set_capture", std::bind(&UsbCamNode::service_capture, this, std::placeholders::_1, std::placeholders::_2,
                                  std::placeholders::_3)))
 {
-  // declare params
-  this->declare_parameter("camera_name", "default_cam");
-  this->declare_parameter("camera_info_url", "");
-  this->declare_parameter("framerate", 10.0);
-  this->declare_parameter("frame_id", "default_cam");
-  this->declare_parameter("image_height", 360);
-  this->declare_parameter("image_width", 640);
-  this->declare_parameter("io_method", "mmap");
-  this->declare_parameter("pixel_format", "yuyv2rgb");
-  this->declare_parameter("av_device_format", "YUV444P");
-  this->declare_parameter("video_device", "/dev/video1");
-  this->declare_parameter("brightness", 50);  // 0-255, -1 "leave alone"
-  this->declare_parameter("contrast", -1);    // 0-255, -1 "leave alone"
-  this->declare_parameter("saturation", -1);  // 0-255, -1 "leave alone"
-  this->declare_parameter("sharpness", -1);   // 0-255, -1 "leave alone"
-  this->declare_parameter("gain", -1);        // 0-100?, -1 "leave alone"
-  this->declare_parameter("auto_white_balance", true);
-  this->declare_parameter("white_balance", 4000);
-  this->declare_parameter("autoexposure", true);
-  this->declare_parameter("exposure", 100);
-  this->declare_parameter("autofocus", false);
-  this->declare_parameter("focus", -1);  // 0-255, -1 "leave alone"
-  this->declare_parameter("undistort_image", false);
-  this->declare_parameter("undistort_image_gpu", false);
-  this->declare_parameter("pub_raw", true);
-  this->declare_parameter("pub_compressed", true);
-  this->declare_parameter("frame_sanity_check", true);
-  this->declare_parameter("set_framerate", true);
-  this->declare_parameter("publish_rate", 0.0);
-  this->declare_parameter("device_open_delay_ms", 2000);
-  this->declare_parameter("frame_sanity_max_consecutive", 10);
+  try
+  {
+    // declare params
+    this->declare_parameter("camera_name", "default_cam");
+    this->declare_parameter("camera_info_url", "");
+    this->declare_parameter("framerate", 10.0);
+    this->declare_parameter("frame_id", "default_cam");
+    this->declare_parameter("image_height", 360);
+    this->declare_parameter("image_width", 640);
+    this->declare_parameter("io_method", "mmap");
+    this->declare_parameter("pixel_format", "yuyv2rgb");
+    this->declare_parameter("av_device_format", "YUV444P");
+    this->declare_parameter("video_device", "/dev/video1");
+    this->declare_parameter("brightness", 50);  // 0-255, -1 "leave alone"
+    this->declare_parameter("contrast", -1);    // 0-255, -1 "leave alone"
+    this->declare_parameter("saturation", -1);  // 0-255, -1 "leave alone"
+    this->declare_parameter("sharpness", -1);   // 0-255, -1 "leave alone"
+    this->declare_parameter("gain", -1);        // 0-100?, -1 "leave alone"
+    this->declare_parameter("auto_white_balance", true);
+    this->declare_parameter("white_balance", 4000);
+    this->declare_parameter("autoexposure", true);
+    this->declare_parameter("exposure", 100);
+    this->declare_parameter("autofocus", false);
+    this->declare_parameter("focus", -1);  // 0-255, -1 "leave alone"
+    this->declare_parameter("undistort_image", false);
+    this->declare_parameter("undistort_image_gpu", false);
+    this->declare_parameter("pub_raw", true);
+    this->declare_parameter("pub_compressed", true);
+    this->declare_parameter("frame_sanity_check", true);
+    this->declare_parameter("set_framerate", true);
+    this->declare_parameter("publish_rate", 0.0);
+    this->declare_parameter("device_open_delay_ms", 2000);
+    this->declare_parameter("frame_sanity_max_consecutive", 10);
 
-  get_params();
-  init();
-  m_parameters_callback_handle =
-      add_on_set_parameters_callback(std::bind(&UsbCamNode::parameters_callback, this, std::placeholders::_1));
+    get_params();
+    init();
+    m_parameters_callback_handle =
+        add_on_set_parameters_callback(std::bind(&UsbCamNode::parameters_callback, this, std::placeholders::_1));
+  }
+  catch (const std::exception & e)
+  {
+    // rclcpp_components catches a constructor exception and keeps the
+    // container running without this component, so launch respawn would never
+    // fire.  Exit the container process so the launch restarts the camera
+    // stack (same recovery policy as fatalExit()).
+    fatalExit(std::string("Camera startup failed: ") + e.what());
+  }
+  catch (...)
+  {
+    fatalExit("Camera startup failed with an unknown exception");
+  }
 }
 
 UsbCamNode::~UsbCamNode()

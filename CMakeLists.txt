@@ -106,6 +106,10 @@ if(BUILD_TESTING)
     ament_add_pytest_test(test_image_record_config
       test/test_image_record_config.py
       TIMEOUT 60)
+    # Camera startup failure -> container respawn (regression tests).
+    ament_add_pytest_test(test_fused_container_recovery
+      test/test_fused_container_recovery.py
+      TIMEOUT 90)
   endif()
   if(INTEGRATION_TESTS)
     ament_add_gtest(test_usb_cam_lib
